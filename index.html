@@ -3,24 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
-<title>Lofi Yeti Tennis</title>
+<title>Lofi Yeti Tennis 3D</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;touch-action:none;user-select:none}
   html,body{width:100%;height:100%;overflow:hidden;background:#0b1729;font-family:system-ui,sans-serif}
   #gameCanvas{display:block;width:100%;height:100%}
-  #ui{position:absolute;top:12px;width:100%;display:flex;justify-content:center;gap:60px;
-      font-size:42px;font-weight:900;color:white;text-shadow:0 4px 12px rgba(0,0,0,.7);pointer-events:none;z-index:10}
-  #ui span{background:rgba(0,0,0,.5);padding:8px 26px;border-radius:18px}
-  .title{position:absolute;top:62px;width:100%;text-align:center;font-size:16px;color:rgba(255,255,255,.85);pointer-events:none;z-index:10}
-  #joystick-zone{position:absolute;bottom:22px;left:18px;width:135px;height:135px;z-index:20}
-  #joystick-base{width:135px;height:135px;background:rgba(255,255,255,.12);border:4px solid rgba(255,255,255,.35);border-radius:50%;position:relative}
-  #joystick-knob{width:62px;height:62px;background:#38bdf8;border-radius:50%;position:absolute;top:36.5px;left:36.5px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
-  #hit-btn{position:absolute;bottom:28px;right:22px;width:95px;height:95px;border-radius:50%;
-           background:#ef4444;border:none;color:white;font-size:20px;font-weight:800;
-           box-shadow:0 6px 18px rgba(0,0,0,.45);z-index:20}
+  #ui{position:absolute;top:10px;width:100%;display:flex;justify-content:center;gap:50px;
+      font-size:36px;font-weight:900;color:white;text-shadow:0 3px 10px rgba(0,0,0,.7);pointer-events:none;z-index:10}
+  #ui span{background:rgba(0,0,0,.5);padding:6px 22px;border-radius:16px}
+  .title{position:absolute;top:55px;width:100%;text-align:center;font-size:14px;color:rgba(255,255,255,.8);pointer-events:none;z-index:10}
+  #joystick-zone{position:absolute;bottom:20px;left:16px;width:125px;height:125px;z-index:20}
+  #joystick-base{width:125px;height:125px;background:rgba(255,255,255,.12);border:3px solid rgba(255,255,255,.35);border-radius:50%;position:relative}
+  #joystick-knob{width:58px;height:58px;background:#38bdf8;border-radius:50%;position:absolute;top:33.5px;left:33.5px}
+  #hit-btn{position:absolute;bottom:25px;right:18px;width:88px;height:88px;border-radius:50%;
+           background:#ef4444;border:none;color:white;font-size:18px;font-weight:800;z-index:20}
   #hit-btn:active{transform:scale(.93)}
-  #serve-text{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
-              font-size:22px;color:white;background:rgba(0,0,0,.6);padding:12px 28px;border-radius:14px;
+  #serve-text{position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);
+              font-size:18px;color:white;background:rgba(0,0,0,.55);padding:10px 24px;border-radius:12px;
               pointer-events:none;z-index:15;display:none}
 </style>
 </head>
@@ -29,8 +28,8 @@
     <span id="scoreYou">0</span>
     <span id="scoreAI">0</span>
   </div>
-  <div class="title">Lofi Yeti Tennis • Snowy Mountain</div>
-  <div id="serve-text">Tap HIT to bounce / serve</div>
+  <div class="title">Lofi Yeti Tennis • Perspective Court</div>
+  <div id="serve-text">HIT to bounce • HIT again to serve</div>
 
   <canvas id="gameCanvas"></canvas>
 
@@ -51,65 +50,73 @@ function resize(){
 resize();
 window.addEventListener('resize', resize);
 
-// ===== PLAYERS =====
+// ===== PERSPECTIVE HELPERS =====
+const vanishingY = 0.28; // where the back of the court is
+
+function toScreen(x, z, y = 0){
+  // x: -1 to 1 (left to right)
+  // z: 0 (near) to 1 (far)
+  const w = canvas.width, h = canvas.height;
+  const scale = 1 - z * 0.65;
+  const screenX = w/2 + x * w * 0.42 * scale;
+  const screenY = h * (0.78 - z * 0.42) - y * 60 * scale;
+  return {x: screenX, y: screenY, scale};
+}
+
+// ===== GAME OBJECTS =====
 const player = {
-  x: 0, y: 0,
-  speed: 5.8,
-  swing: 0,          // 0 = idle, >0 = swinging
+  x: -0.55, z: 0.15,   // left near side
+  speed: 0.018,
+  swing: 0,
   holding: true
 };
+
 const ai = {
-  x: 0, y: 0,
-  speed: 4.4,
+  x: 0.55, z: 0.85,    // right far side
+  speed: 0.014,
   swing: 0
 };
 
-// ===== BALL =====
 const ball = {
-  x: 0, y: 0, r: 11,
-  vx: 0, vy: 0,
-  gravity: 0.32,
-  bounce: 0.68,
-  onGround: false,
-  state: 'hold'      // hold | bounce | flying
+  x: 0, z: 0.2, y: 0.4,
+  vx: 0, vz: 0, vy: 0,
+  gravity: 0.011,
+  bounce: 0.62,
+  state: 'hold' // hold | bounce | flying
 };
 
 let scoreYou = 0, scoreAI = 0;
 let joy = {active:false, dx:0, dy:0};
 let canHit = true;
 
-// Snow
 const snow = [];
-for(let i=0;i<80;i++){
+for(let i=0;i<60;i++){
   snow.push({
-    x: Math.random()*2000,
-    y: Math.random()*1200,
-    size: Math.random()*2.5+1,
-    speed: Math.random()*1.3+0.4,
-    drift: (Math.random()-0.5)*0.7
+    x: Math.random()*2-1,
+    z: Math.random(),
+    y: Math.random()*0.8,
+    size: Math.random()*2+1,
+    speed: Math.random()*0.004+0.002
   });
 }
 
 function resetPoint(playerServe = true){
-  const w = canvas.width, h = canvas.height;
-  player.x = w * 0.20;
-  player.y = h * 0.62;
-  ai.x = w * 0.80;
-  ai.y = h * 0.62;
-
   if(playerServe){
     ball.state = 'hold';
-    ball.x = player.x + 25;
-    ball.y = player.y - 10;
-    ball.vx = 0; ball.vy = 0;
+    ball.x = player.x + 0.12;
+    ball.z = player.z;
+    ball.y = 0.35;
+    ball.vx = 0; ball.vz = 0; ball.vy = 0;
     player.holding = true;
     serveText.style.display = 'block';
   } else {
     ball.state = 'flying';
-    ball.x = ai.x - 25;
-    ball.y = ai.y - 30;
-    ball.vx = -6;
-    ball.vy = -4;
+    ball.x = ai.x - 0.12;
+    ball.z = ai.z;
+    ball.y = 0.4;
+    ball.vx = -0.018;
+    ball.vz = -0.012;
+    ball.vy = 0.01;
     player.holding = false;
     serveText.style.display = 'none';
   }
@@ -121,86 +128,79 @@ resetPoint(true);
 
 // ===== DRAW YETI + RACKET =====
 function drawYeti(p, isAI, swinging){
+  const s = toScreen(p.x, p.z);
+  const scale = s.scale * 0.85;
+
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.scale(scale, scale);
+
   const body = isAI ? '#1e293b' : '#f8fafc';
   const accent = isAI ? '#f43f5e' : '#38bdf8';
   const face = isAI ? '#9f1239' : '#60a5fa';
 
-  ctx.save();
-  ctx.translate(p.x, p.y);
-
   // Body
   ctx.fillStyle = body;
   ctx.beginPath();
-  ctx.ellipse(0, 10, 18, 24, 0, 0, Math.PI*2);
+  ctx.ellipse(0, 8, 14, 19, 0, 0, Math.PI*2);
   ctx.fill();
 
   // Head
   ctx.beginPath();
-  ctx.ellipse(0, -20, 15, 14, 0, 0, Math.PI*2);
+  ctx.ellipse(0, -16, 12, 11, 0, 0, Math.PI*2);
   ctx.fill();
 
   // Face
   ctx.fillStyle = face;
   ctx.beginPath();
-  ctx.ellipse(0, -19, 10, 9, 0, 0, Math.PI*2);
+  ctx.ellipse(0, -15, 8, 7, 0, 0, Math.PI*2);
   ctx.fill();
 
   // Eyes
   ctx.fillStyle = '#0f172a';
   ctx.beginPath();
-  ctx.arc(-5, -20, 2.8, 0, Math.PI*2);
-  ctx.arc(5, -20, 2.8, 0, Math.PI*2);
+  ctx.arc(-4, -16, 2.2, 0, Math.PI*2);
+  ctx.arc(4, -16, 2.2, 0, Math.PI*2);
   ctx.fill();
 
-  // Legs + feet
+  // Legs
   ctx.fillStyle = body;
   ctx.beginPath();
-  ctx.ellipse(-9, 32, 8, 11, 0, 0, Math.PI*2);
-  ctx.ellipse(9, 32, 8, 11, 0, 0, Math.PI*2);
+  ctx.ellipse(-7, 26, 6, 9, 0, 0, Math.PI*2);
+  ctx.ellipse(7, 26, 6, 9, 0, 0, Math.PI*2);
   ctx.fill();
   ctx.fillStyle = accent;
   ctx.beginPath();
-  ctx.ellipse(-10, 40, 9, 5.5, 0, 0, Math.PI*2);
-  ctx.ellipse(10, 40, 9, 5.5, 0, 0, Math.PI*2);
+  ctx.ellipse(-8, 33, 7, 4, 0, 0, Math.PI*2);
+  ctx.ellipse(8, 33, 7, 4, 0, 0, Math.PI*2);
   ctx.fill();
 
-  // Arm + Racket
-  const swingAngle = swinging > 0 ? -0.9 + (1 - swinging) * 1.6 : -0.4;
+  // Racket + arm
+  const swingAng = swinging > 0 ? -0.8 + (1-swinging)*1.5 : -0.35;
   ctx.save();
-  ctx.rotate(isAI ? -swingAngle : swingAngle);
+  ctx.rotate(isAI ? -swingAng : swingAng);
 
-  // Arm
   ctx.fillStyle = body;
   ctx.beginPath();
-  ctx.ellipse(isAI ? -22 : 22, 2, 8, 14, isAI ? 0.5 : -0.5, 0, Math.PI*2);
+  ctx.ellipse(isAI ? -18 : 18, 0, 6, 11, isAI ? 0.4 : -0.4, 0, Math.PI*2);
   ctx.fill();
 
-  // Racket handle
+  // Handle
   ctx.fillStyle = '#78350f';
-  ctx.fillRect(isAI ? -38 : 28, -8, 6, 28);
+  ctx.fillRect(isAI ? -32 : 22, -6, 5, 22);
 
-  // Racket head
+  // Head of racket
   ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 3.5;
   ctx.beginPath();
-  ctx.ellipse(isAI ? -48 : 48, -22, 14, 18, 0, 0, Math.PI*2);
+  ctx.ellipse(isAI ? -42 : 42, -18, 11, 15, 0, 0, Math.PI*2);
   ctx.stroke();
-
-  // Strings
-  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
-  ctx.lineWidth = 1;
-  for(let i=-2;i<=2;i++){
-    ctx.beginPath();
-    ctx.moveTo(isAI ? -48+i*5 : 48+i*5, -38);
-    ctx.lineTo(isAI ? -48+i*5 : 48+i*5, -6);
-    ctx.stroke();
-  }
 
   ctx.restore();
   ctx.restore();
 }
 
-// ===== COURT =====
+// ===== DRAW COURT =====
 function drawCourt(){
   const w = canvas.width, h = canvas.height;
 
@@ -211,227 +211,206 @@ function drawCourt(){
   // Mountains
   ctx.fillStyle = '#1e3a5f';
   ctx.beginPath();
-  ctx.moveTo(0, h*0.40);
-  ctx.lineTo(w*0.22, h*0.16);
-  ctx.lineTo(w*0.48, h*0.36);
-  ctx.lineTo(w*0.72, h*0.13);
-  ctx.lineTo(w, h*0.38);
+  ctx.moveTo(0, h*0.32);
+  ctx.lineTo(w*0.25, h*0.12);
+  ctx.lineTo(w*0.5, h*0.28);
+  ctx.lineTo(w*0.75, h*0.10);
+  ctx.lineTo(w, h*0.30);
   ctx.lineTo(w, h);
   ctx.lineTo(0, h);
   ctx.fill();
 
-  // Snow caps
-  ctx.fillStyle = '#e0f2fe';
-  ctx.beginPath();
-  ctx.moveTo(w*0.17, h*0.24); ctx.lineTo(w*0.22, h*0.16); ctx.lineTo(w*0.27, h*0.23); ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(w*0.67, h*0.21); ctx.lineTo(w*0.72, h*0.13); ctx.lineTo(w*0.77, h*0.20); ctx.fill();
+  // Court surface with perspective
+  const nearLeft = toScreen(-0.95, 0.05);
+  const nearRight = toScreen(0.95, 0.05);
+  const farLeft = toScreen(-0.70, 0.95);
+  const farRight = toScreen(0.70, 0.95);
 
-  // Ground
-  ctx.fillStyle = '#14532d';
-  ctx.fillRect(0, h*0.62, w, h*0.38);
-
-  // Court
   ctx.fillStyle = '#15803d';
-  ctx.fillRect(w*0.06, h*0.62, w*0.88, h*0.26);
-
-  // Lines
-  ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(w*0.06, h*0.62, w*0.88, h*0.26);
   ctx.beginPath();
-  ctx.moveTo(w/2, h*0.62);
-  ctx.lineTo(w/2, h*0.88);
+  ctx.moveTo(nearLeft.x, nearLeft.y);
+  ctx.lineTo(nearRight.x, nearRight.y);
+  ctx.lineTo(farRight.x, farRight.y);
+  ctx.lineTo(farLeft.x, farLeft.y);
+  ctx.closePath();
+  ctx.fill();
+
+  // Court lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(nearLeft.x, nearLeft.y);
+  ctx.lineTo(nearRight.x, nearRight.y);
+  ctx.lineTo(farRight.x, farRight.y);
+  ctx.lineTo(farLeft.x, farLeft.y);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Center line
+  const midNear = toScreen(0, 0.05);
+  const midFar = toScreen(0, 0.95);
+  ctx.beginPath();
+  ctx.moveTo(midNear.x, midNear.y);
+  ctx.lineTo(midFar.x, midFar.y);
   ctx.stroke();
 
   // Net
-  ctx.fillStyle = '#f1f5f9';
-  ctx.fillRect(w/2-4, h*0.48, 8, h*0.22);
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-  ctx.lineWidth = 1.5;
-  for(let i=0;i<9;i++){
-    ctx.beginPath();
-    ctx.moveTo(w/2-22, h*0.50 + i*9);
-    ctx.lineTo(w/2+22, h*0.50 + i*9);
-    ctx.stroke();
-  }
+  const netLeft = toScreen(-0.55, 0.5);
+  const netRight = toScreen(0.55, 0.5);
+  const netTop = toScreen(0, 0.5, 0.55);
 
-  // Fans
-  ctx.fillStyle = 'rgba(248,250,252,0.28)';
-  for(let i=0;i<14;i++){
-    const x = 40 + i*42;
+  ctx.fillStyle = 'rgba(241,245,249,0.9)';
+  ctx.fillRect(netLeft.x, netTop.y, netRight.x - netLeft.x, netLeft.y - netTop.y + 8);
+
+  // Net mesh
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 1;
+  for(let i=0;i<6;i++){
+    const y = netTop.y + i * ((netLeft.y - netTop.y)/6);
     ctx.beginPath();
-    ctx.ellipse(x, h*0.11, 8, 11, 0, 0, Math.PI*2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(w-x, h*0.11, 8, 11, 0, 0, Math.PI*2);
-    ctx.fill();
+    ctx.moveTo(netLeft.x, y);
+    ctx.lineTo(netRight.x, y);
+    ctx.stroke();
   }
 }
 
-// ===== JOYSTICK =====
+// ===== CONTROLS =====
 const base = document.getElementById('joystick-base');
 const knob = document.getElementById('joystick-knob');
-const maxD = 38;
+const maxD = 36;
 
 function handleJoy(cx,cy){
   const r = base.getBoundingClientRect();
   let dx = cx - (r.left + r.width/2);
   let dy = cy - (r.top + r.height/2);
-  const d = Math.sqrt(dx*dx + dy*dy);
-  if(d > maxD){ dx = dx/d*maxD; dy = dy/d*maxD; }
+  const d = Math.sqrt(dx*dx+dy*dy);
+  if(d>maxD){dx=dx/d*maxD;dy=dy/d*maxD}
   knob.style.transform = `translate(\( {dx}px, \){dy}px)`;
   joy.dx = dx/maxD;
   joy.dy = dy/maxD;
 }
 
-base.addEventListener('touchstart', e=>{
-  e.preventDefault(); joy.active=true;
-  handleJoy(e.touches[0].clientX, e.touches[0].clientY);
-});
-base.addEventListener('touchmove', e=>{
-  e.preventDefault();
-  if(joy.active) handleJoy(e.touches[0].clientX, e.touches[0].clientY);
-});
-base.addEventListener('touchend', ()=>{
-  joy.active=false; joy.dx=0; joy.dy=0;
-  knob.style.transform='translate(0,0)';
-});
+base.addEventListener('touchstart',e=>{e.preventDefault();joy.active=true;handleJoy(e.touches[0].clientX,e.touches[0].clientY)});
+base.addEventListener('touchmove',e=>{e.preventDefault();if(joy.active)handleJoy(e.touches[0].clientX,e.touches[0].clientY)});
+base.addEventListener('touchend',()=>{joy.active=false;joy.dx=0;joy.dy=0;knob.style.transform='translate(0,0)'});
 
-// Mouse
-base.addEventListener('mousedown', e=>{
-  joy.active=true; handleJoy(e.clientX,e.clientY);
-});
-window.addEventListener('mousemove', e=>{
-  if(joy.active) handleJoy(e.clientX,e.clientY);
-});
-window.addEventListener('mouseup', ()=>{
-  joy.active=false; joy.dx=0; joy.dy=0;
-  knob.style.transform='translate(0,0)';
-});
+base.addEventListener('mousedown',e=>{joy.active=true;handleJoy(e.clientX,e.clientY)});
+window.addEventListener('mousemove',e=>{if(joy.active)handleJoy(e.clientX,e.clientY)});
+window.addEventListener('mouseup',()=>{joy.active=false;joy.dx=0;joy.dy=0;knob.style.transform='translate(0,0)'});
 
-// ===== HIT / SERVE =====
 function doHit(){
   if(!canHit) return;
 
   if(ball.state === 'hold'){
-    // Bounce the ball
     ball.state = 'bounce';
-    ball.vy = -7;
-    ball.vx = 0;
+    ball.vy = 0.045;
     player.holding = false;
     serveText.style.display = 'none';
     return;
   }
 
   if(ball.state === 'bounce'){
-    // Serve
-    const power = 8 + Math.abs(joy.dx)*3;
     ball.state = 'flying';
-    ball.vx = 8 + Math.random()*1.5;
-    ball.vy = -6 + joy.dy*3;
+    ball.vx = 0.022 + Math.abs(joy.dx)*0.01;
+    ball.vz = 0.016;
+    ball.vy = 0.028 + joy.dy*0.01;
     player.swing = 1;
     canHit = false;
-    setTimeout(()=>canHit=true, 500);
+    setTimeout(()=>canHit=true, 600);
     return;
   }
 
-  // Normal hit during rally
+  // Rally hit
   const dx = ball.x - player.x;
-  const dy = ball.y - player.y;
-  const dist = Math.sqrt(dx*dx + dy*dy);
-
-  if(dist < 75 && ball.vx <= 0){
-    ball.vx = 8 + Math.random()*2;
-    ball.vy = -5.5 + joy.dy*4;
+  const dz = ball.z - player.z;
+  const dist = Math.sqrt(dx*dx + dz*dz);
+  if(dist < 0.22 && ball.vz <= 0){
+    ball.vx = 0.02 + joy.dx*0.015;
+    ball.vz = 0.015;
+    ball.vy = 0.025 + joy.dy*0.012;
     player.swing = 1;
     canHit = false;
-    setTimeout(()=>canHit=true, 450);
+    setTimeout(()=>canHit=true, 550);
   }
 }
 
-document.getElementById('hit-btn').addEventListener('touchstart', e=>{
-  e.preventDefault(); doHit();
-});
-document.getElementById('hit-btn').addEventListener('click', doHit);
+document.getElementById('hit-btn').addEventListener('touchstart',e=>{e.preventDefault();doHit()});
+document.getElementById('hit-btn').addEventListener('click',doHit);
 
 // ===== UPDATE =====
 function update(){
-  const w = canvas.width, h = canvas.height;
+  // Player movement
+  player.x += joy.dx * player.speed;
+  player.z += joy.dy * player.speed * 0.6;
+  player.x = Math.max(-0.85, Math.min(-0.15, player.x));
+  player.z = Math.max(0.08, Math.min(0.45, player.z));
 
-  // Player move
-  player.x += joy.dx * player.speed * 0.5;
-  player.y += joy.dy * player.speed;
-  player.x = Math.max(w*0.08, Math.min(w*0.42, player.x));
-  player.y = Math.max(h*0.50, Math.min(h*0.78, player.y));
+  if(player.swing > 0) player.swing -= 0.06;
+  if(ai.swing > 0) ai.swing -= 0.06;
 
-  if(player.swing > 0) player.swing -= 0.07;
-  if(ai.swing > 0) ai.swing -= 0.07;
-
-  // Ball
+  // Ball physics
   if(ball.state === 'hold'){
-    ball.x = player.x + 28;
-    ball.y = player.y - 12;
+    ball.x = player.x + 0.13;
+    ball.z = player.z;
+    ball.y = 0.32;
   }
   else if(ball.state === 'bounce'){
-    ball.vy += ball.gravity;
+    ball.vy -= ball.gravity;
     ball.y += ball.vy;
-    if(ball.y > h*0.80){
-      ball.y = h*0.80;
+    if(ball.y <= 0){
+      ball.y = 0;
       ball.vy *= -ball.bounce;
-      if(Math.abs(ball.vy) < 2){
-        // Ready to serve
-        ball.vy = 0;
-      }
+      if(Math.abs(ball.vy) < 0.008) ball.vy = 0;
     }
   }
   else if(ball.state === 'flying'){
-    ball.vy += ball.gravity;
+    ball.vy -= ball.gravity;
     ball.x += ball.vx;
+    ball.z += ball.vz;
     ball.y += ball.vy;
 
-    // Ground bounce
-    if(ball.y > h*0.82){
-      ball.y = h*0.82;
+    if(ball.y <= 0){
+      ball.y = 0;
       ball.vy *= -ball.bounce;
-      ball.vx *= 0.96;
+      ball.vx *= 0.97;
+      ball.vz *= 0.97;
     }
 
-    // Net
-    if(Math.abs(ball.x - w/2) < 14 && ball.y > h*0.48 && ball.y < h*0.72){
-      ball.vx *= -0.55;
-      ball.x = ball.x < w/2 ? w/2-16 : w/2+16;
+    // Net collision
+    if(Math.abs(ball.z - 0.5) < 0.04 && ball.y < 0.55){
+      ball.vz *= -0.5;
+      ball.z = ball.z < 0.5 ? 0.46 : 0.54;
     }
   }
 
   // AI
-  if(ball.state === 'flying' && ball.x > w*0.55){
-    const targetY = ball.y;
-    if(ai.y < targetY-10) ai.y += ai.speed;
-    if(ai.y > targetY+10) ai.y -= ai.speed;
+  if(ball.state === 'flying' && ball.z > 0.55){
+    if(ai.x < ball.x - 0.05) ai.x += ai.speed;
+    if(ai.x > ball.x + 0.05) ai.x -= ai.speed;
   } else {
-    if(ai.y < h*0.62) ai.y += ai.speed*0.4;
-    if(ai.y > h*0.62) ai.y -= ai.speed*0.4;
+    if(ai.x < 0.55) ai.x += ai.speed*0.4;
+    if(ai.x > 0.55) ai.x -= ai.speed*0.4;
   }
-  ai.y = Math.max(h*0.50, Math.min(h*0.78, ai.y));
+  ai.x = Math.max(0.15, Math.min(0.85, ai.x));
 
   // AI hit
   const dxA = ball.x - ai.x;
-  const dyA = ball.y - ai.y;
-  const distA = Math.sqrt(dxA*dxA + dyA*dyA);
-  if(distA < 70 && ball.vx > 0 && Math.random() < 0.09){
-    ball.vx = -8 - Math.random()*1.8;
-    ball.vy = -5 + (Math.random()-0.5)*4;
+  const dzA = ball.z - ai.z;
+  const distA = Math.sqrt(dxA*dxA + dzA*dzA);
+  if(distA < 0.20 && ball.vz > 0 && Math.random() < 0.07){
+    ball.vx = -0.02 - Math.random()*0.008;
+    ball.vz = -0.015;
+    ball.vy = 0.024 + (Math.random()-0.5)*0.01;
     ai.swing = 1;
   }
 
-  // Score
-  if(ball.x < w*0.04){
+  // Scoring
+  if(ball.z < 0.02){
     scoreAI++;
     document.getElementById('scoreAI').textContent = scoreAI;
     resetPoint(false);
   }
-  if(ball.x > w*0.96){
+  if(ball.z > 0.98){
     scoreYou++;
     document.getElementById('scoreYou').textContent = scoreYou;
     resetPoint(true);
@@ -439,9 +418,12 @@ function update(){
 
   // Snow
   snow.forEach(s=>{
-    s.y += s.speed;
-    s.x += s.drift;
-    if(s.y > h){ s.y = -5; s.x = Math.random()*w; }
+    s.y -= s.speed;
+    if(s.y < 0){
+      s.y = 0.9;
+      s.x = Math.random()*2-1;
+      s.z = Math.random();
+    }
   });
 }
 
@@ -450,25 +432,39 @@ function draw(){
   drawCourt();
 
   // Snow
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
   snow.forEach(s=>{
+    const p = toScreen(s.x, s.z, s.y);
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.beginPath();
-    ctx.arc(s.x % canvas.width, s.y, s.size, 0, Math.PI*2);
+    ctx.arc(p.x, p.y, s.size * p.scale, 0, Math.PI*2);
     ctx.fill();
   });
 
   // Ball
+  const b = toScreen(ball.x, ball.z, ball.y);
   ctx.beginPath();
-  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+  ctx.arc(b.x, b.y, 9 * b.scale, 0, Math.PI*2);
   ctx.fillStyle = '#f8fafc';
   ctx.fill();
   ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // Players
-  drawYeti(player, false, player.swing);
-  drawYeti(ai, true, ai.swing);
+  // Shadow of ball
+  const shadow = toScreen(ball.x, ball.z, 0);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(shadow.x, shadow.y, 10*shadow.scale, 4*shadow.scale, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // Players (draw far one first)
+  if(ai.z > player.z){
+    drawYeti(ai, true, ai.swing);
+    drawYeti(player, false, player.swing);
+  } else {
+    drawYeti(player, false, player.swing);
+    drawYeti(ai, true, ai.swing);
+  }
 }
 
 function loop(){
